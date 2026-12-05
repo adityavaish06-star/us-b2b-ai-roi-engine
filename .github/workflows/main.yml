@@ -33,5 +33,5 @@ jobs:
           git config user.name "Zero-Hands Autonomous Agent"
           git config user.email "actions@github.com"
           git add -A
-          git commit --allow-empty -m "auto-heartbeat: calculator + validated RSS sync [skip ci]"
+          git commit --allow-empty -m "auto-heartbeat: calculator + validated RSS sync"
           git push
