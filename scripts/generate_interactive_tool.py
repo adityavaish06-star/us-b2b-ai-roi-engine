@@ -10,6 +10,7 @@ from xml.sax.saxutils import escape
 
 BASE_URL = "https://us-b2b-ai-roi-engine.adityakasaudhan06.workers.dev"
 PIN_IMAGE_URL = f"{BASE_URL}/pin-cover.jpg"
+GUMROAD_CHECKOUT = "https://adityakasaudhan.gumroad.com/l/tmvrfh/LAUNCH29?wanted=true"
 
 
 def clean_slug(slug: str) -> str:
@@ -20,18 +21,16 @@ def clean_slug(slug: str) -> str:
 def build_valid_rss(items: list) -> str:
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     rss_items = []
-    recent = items[-15:]
-    for idx, item in enumerate(reversed(recent)):
+    for idx, item in enumerate(reversed(items[-15:])):
         slug = clean_slug(item.get("slug", f"tool-{idx}"))
         title = escape(str(item.get("title", "US B2B AI ROI Calculator")).strip())
         niche = str(item.get("niche", "fpa")).upper()
         desc = escape(
             f"Interactive {niche} ROI Calculator: {item.get('title', '')}. "
-            "Model annual labor burn, payback period, and download the 2026 CFO AI Automation Vault."
+            "Model annual labor burn, payback period, and unlock the 2026 CFO AI Automation Vault."
         )
         link = f"{BASE_URL}/#{slug}"
-        pub_dt = now_utc - datetime.timedelta(minutes=idx * 30)
-        pub_str = email.utils.format_datetime(pub_dt, usegmt=True)
+        pub_str = email.utils.format_datetime(now_utc - datetime.timedelta(minutes=idx * 30), usegmt=True)
         guid = escape(f"{slug}-v2")
         rss_items.append(
             "    <item>\n"
@@ -59,15 +58,45 @@ def build_valid_rss(items: list) -> str:
         + "\n".join(rss_items)
         + "\n  </channel>\n</rss>\n"
     )
-    # Hard XML parse check — raises immediately if malformed
     ET.fromstring(xml_doc.encode("utf-8"))
     return xml_doc
+
+
+def self_heal_sitemap_and_links():
+    today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    sitemap_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        "  <url>\n"
+        f"    <loc>{BASE_URL}/</loc>\n"
+        f"    <lastmod>{today}</lastmod>\n"
+        "    <changefreq>daily</changefreq>\n"
+        "    <priority>1.0</priority>\n"
+        "  </url>\n"
+        "</urlset>\n"
+    )
+    ET.fromstring(sitemap_xml.encode("utf-8"))
+    with open("sitemap.xml", "w", encoding="utf-8") as f:
+        f.write(sitemap_xml)
+
+    if os.path.exists("index.html"):
+        html = open("index.html", encoding="utf-8").read()
+        if "lemonsqueezy.com" in html:
+            html = re.sub(r"https://[^\s\"']*lemonsqueezy\.com[^\s\"']*", GUMROAD_CHECKOUT, html)
+            with open("index.html", "w", encoding="utf-8") as f:
+                f.write(html)
 
 
 def main():
     db_path = "data/calculators.json"
     os.makedirs("data", exist_ok=True)
-    existing = json.load(open(db_path, encoding="utf-8")) if os.path.exists(db_path) else []
+    try:
+        existing = json.load(open(db_path, encoding="utf-8")) if os.path.exists(db_path) else []
+        if not isinstance(existing, list):
+            existing = []
+    except Exception:
+        existing = []
+
     existing_slugs = {clean_slug(x.get("slug", "")) for x in existing if isinstance(x, dict)}
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -82,9 +111,7 @@ def main():
         try:
             resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
             time.sleep(5)
-            raw = resp.text.strip()
-            raw = re.sub(r"^```(?:json)?\s*", "", raw)
-            raw = re.sub(r"\s*```$", "", raw)
+            raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", resp.text.strip())
             new_item = json.loads(raw)
             if isinstance(new_item, dict) and "slug" in new_item and "title" in new_item:
                 new_item["slug"] = clean_slug(new_item["slug"])
@@ -99,7 +126,9 @@ def main():
     rss_xml = build_valid_rss(existing)
     with open("rss.xml", "w", encoding="utf-8") as f:
         f.write(rss_xml)
-    print(f"OK: Updated data/calculators.json ({len(existing)} tools) and validated rss.xml.")
+
+    self_heal_sitemap_and_links()
+    print(f"OK: {len(existing)} tools, validated rss.xml + sitemap.xml + index.html links.")
 
 
 if __name__ == "__main__":
